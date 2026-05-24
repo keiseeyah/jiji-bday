@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Birthday Crossword",
+  title: "Happy Birthday Jiji!",
   description: "A fun interactive birthday crossword puzzle",
 };
 
