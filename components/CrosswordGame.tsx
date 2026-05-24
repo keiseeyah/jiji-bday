@@ -25,6 +25,13 @@ export default function CrosswordGame() {
   const [timerRunning, setTimerRunning] = useState(false);
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const hiddenInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (selectedCell) {
+      hiddenInputRef.current?.focus();
+    }
+  }, [selectedCell]);
 
   // ─── Timer ────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -116,6 +123,55 @@ export default function CrosswordGame() {
     }
   }, [selectedCell, startTimer]);
 
+  // ─── Typing Logic ─────────────────────────────────────────────────────────
+  const typeLetter = useCallback((char: string) => {
+    if (!selectedCell) return;
+    const { row, col } = selectedCell;
+    const upper = char.toUpperCase();
+    startTimer();
+    const cellKey = `${row},${col}`;
+
+    if (!revealedCells.has(cellKey)) {
+      const newInput = { ...userInput, [cellKey]: upper };
+      setUserInput(newInput);
+      setCheckedCells(prev => { const n = { ...prev }; delete n[cellKey]; return n; });
+      // Advance to next unfilled cell in word
+      let next = getNextCell(row, col);
+      // Skip already-filled cells to continue forward flow
+      while (next && newInput[`${next.row},${next.col}`]) {
+        const further = getNextCell(next.row, next.col);
+        if (!further) break;
+        next = further;
+      }
+      if (next) setSelectedCell(next);
+      checkCompletion(newInput, revealedCells);
+    }
+  }, [selectedCell, userInput, revealedCells, startTimer, getNextCell, checkCompletion]);
+
+  const pressBackspace = useCallback(() => {
+    if (!selectedCell) return;
+    const { row, col } = selectedCell;
+    const cellKey = `${row},${col}`;
+    if (!revealedCells.has(cellKey) && userInput[cellKey]) {
+      const newInput = { ...userInput };
+      delete newInput[cellKey];
+      setUserInput(newInput);
+      setCheckedCells(prev => { const n = { ...prev }; delete n[cellKey]; return n; });
+    } else {
+      const prev = getPrevCell(row, col);
+      if (prev) {
+        setSelectedCell(prev);
+        const prevKey = `${prev.row},${prev.col}`;
+        if (!revealedCells.has(prevKey)) {
+          const newInput = { ...userInput };
+          delete newInput[prevKey];
+          setUserInput(newInput);
+          setCheckedCells(c => { const n = { ...c }; delete n[prevKey]; return n; });
+        }
+      }
+    }
+  }, [selectedCell, userInput, revealedCells, getPrevCell]);
+
   // ─── Keyboard Handler ─────────────────────────────────────────────────────
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (!selectedCell) return;
@@ -125,47 +181,10 @@ export default function CrosswordGame() {
 
     if (upper.length === 1 && upper >= 'A' && upper <= 'Z') {
       e.preventDefault();
-      startTimer();
-      const cellKey = `${row},${col}`;
-
-      if (!revealedCells.has(cellKey)) {
-        const newInput = { ...userInput, [cellKey]: upper };
-        setUserInput(newInput);
-        setCheckedCells(prev => { const n = { ...prev }; delete n[cellKey]; return n; });
-        // Advance to next unfilled cell in word
-        let next = getNextCell(row, col);
-        // Skip already-filled cells to continue forward flow
-        while (next && newInput[`${next.row},${next.col}`]) {
-          const further = getNextCell(next.row, next.col);
-          if (!further) break;
-          next = further;
-        }
-        if (next) setSelectedCell(next);
-        checkCompletion(newInput, revealedCells);
-      }
-
+      typeLetter(upper);
     } else if (key === 'Backspace') {
       e.preventDefault();
-      const cellKey = `${row},${col}`;
-      if (!revealedCells.has(cellKey) && userInput[cellKey]) {
-        const newInput = { ...userInput };
-        delete newInput[cellKey];
-        setUserInput(newInput);
-        setCheckedCells(prev => { const n = { ...prev }; delete n[cellKey]; return n; });
-      } else {
-        const prev = getPrevCell(row, col);
-        if (prev) {
-          setSelectedCell(prev);
-          const prevKey = `${prev.row},${prev.col}`;
-          if (!revealedCells.has(prevKey)) {
-            const newInput = { ...userInput };
-            delete newInput[prevKey];
-            setUserInput(newInput);
-            setCheckedCells(c => { const n = { ...c }; delete n[prevKey]; return n; });
-          }
-        }
-      }
-
+      pressBackspace();
     } else if (key === 'ArrowRight') {
       e.preventDefault();
       if (direction === 'across') {
@@ -227,7 +246,7 @@ export default function CrosswordGame() {
         setDirection(d => d === 'across' ? 'down' : 'across');
       }
     }
-  }, [selectedCell, direction, userInput, revealedCells, startTimer, getNextCell, getPrevCell, getActiveWord, checkCompletion]);
+  }, [selectedCell, direction, getNextCell, getPrevCell, getActiveWord, typeLetter, pressBackspace]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);
@@ -387,6 +406,38 @@ export default function CrosswordGame() {
       {/* ── Body: Grid + Clues ── */}
       <main className="game-body">
         <section className="grid-section" aria-label="Crossword grid">
+          <input
+            ref={hiddenInputRef}
+            type="text"
+            className="mobile-hidden-input"
+            defaultValue=" "
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val.length === 0) {
+                pressBackspace();
+              } else if (val.length > 1) {
+                const char = val.slice(-1).toUpperCase();
+                if (char >= 'A' && char <= 'Z') {
+                  typeLetter(char);
+                }
+              }
+              // Reset to a space so we can catch backspace again
+              e.target.value = ' ';
+            }}
+            style={{
+              position: 'fixed',
+              top: '-1000px',
+              left: '-1000px',
+              opacity: 0,
+              pointerEvents: 'none',
+            }}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="characters"
+            spellCheck="false"
+            aria-hidden="true"
+            tabIndex={-1}
+          />
           <CrosswordGrid
             gridData={GRID_DATA}
             userInput={userInput}
